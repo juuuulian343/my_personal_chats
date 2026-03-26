@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Чат с Юлей 💕 </title>
+    <title>Чат</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -140,18 +140,19 @@
         }
         .status {
             font-size: 12px;
-          text-align: center;
+            text-align: center;
             padding: 8px;
             background: #f0f0f0;
             color: #666;
         }
         .loading { text-align: center; padding: 20px; color: #666; }
+        .error { color: red; text-align: center; padding: 10px; font-size: 12px; }
     </style>
 </head>
 <body>
     <div class="chat-container" id="chatContainer" style="display: none;">
         <div class="header">
-            <h1>💕  Чат с Юлей</h1>
+            <h1 id="chatTitle">💬  Чат</h1>
         </div>
         <div class="status" id="status">Вы в чате</div>
         <div class="messages" id="messagesArea">
@@ -165,19 +166,35 @@
     
     <div class="login-screen" id="loginScreen">
         <div class="login-box">
-            <h2>💬  Чат с Юлей</h2>
+            <h2 id="loginTitle">💬  Вход в чат</h2>
             <input type="text" id="usernameInput" placeholder="Ваше имя" maxlength="20">
             <button id="loginBtn">Начать общение</button>
             <p style="margin-top: 12px; font-size: 11px; color: #999;">
-                🔒 Это ваш личный чат с Юлей<br>
-                Только вы двое видите сообщения!
+                🔒 Личный чат<br>
+                Только вы и ваш друг видите сообщения!
             </p>
         </div>
     </div>
 
     <script>
-        const CHAT_ROOM = "yulia";
-        const API_URL = "https://simple-chat-api.up.railway.app";
+        // ========== ВСТАВЬТЕ ВАШИ ДАННЫЕ СЮДА ==========
+        const SUPABASE_URL = "ВАШ_SUPABASE_URL";  // например: https://xxxxx.supabase.co
+        const SUPABASE_KEY = "ВАШ_ANON_KEY";     // ваш anon public key
+        // =============================================
+        
+        // Определяем комнату из URL
+        const chatRoom = window.location.pathname.split('/')[1] || "default";
+        
+        // Названия чатов
+        const chatNames = {
+            "adelina": "💕  Чат с Аделиной",
+            "yulia": "💕  Чат с Юлей",
+            "muzh": "💕  Чат с Мужем",
+            "default": "💬  Персональный чат"
+        };
+        
+        document.getElementById('chatTitle').textContent = chatNames[chatRoom] || "💬  Чат";
+        document.getElementById('loginTitle').textContent = chatNames[chatRoom] || "💬  Вход в чат";
         
         let currentUser = "";
         let messages = [];
@@ -192,91 +209,156 @@
         const loginBtn = document.getElementById('loginBtn');
         const statusDiv = document.getElementById('status');
         
+        // Загрузка сообщений из Supabase
         async function loadMessages() {
             try {
-                const response = await fetch(`${API_URL}/messages/${CHAT_ROOM}`);
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/messages?room=eq.${chatRoom}&order=created_at.asc`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                
+                if (!response.ok) throw new Error('Ошибка загрузки');
                 const data = await response.json();
-                if (data.success && data.messages) {
-                    messages = data.messages;
-                    renderMessages();
-                }
-            } catch (error) { console.error("Ошибка загрузки:", error); }
+                messages = data;
+                renderMessages();
+                return true;
+            } catch (error) {
+                console.error("Ошибка загрузки:", error);
+                return false;
+            }
         }
         
+        // Отправка сообщения в Supabase
         async function sendMessageToServer(text, sender) {
             const now = new Date();
             const timeStr = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+            
             try {
-                const response = await fetch(`${API_URL}/messages/${CHAT_ROOM}`, {
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/messages`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text, sender, time: timeStr, timestamp: now.getTime(), room: CHAT_ROOM })
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        text: text,
+                        sender: sender,
+                        time: timeStr,
+                        room: chatRoom
+                    })
                 });
-                const data = await response.json();
-                if (data.success) { await loadMessages(); return true; }
-            } catch (error) { return false; }
+                
+                if (!response.ok) throw new Error('Ошибка отправки');
+                await loadMessages();
+                return true;
+            } catch (error) {
+                console.error("Ошибка отправки:", error);
+                return false;
+            }
         }
         
         function renderMessages() {
             if (!messagesArea) return;
             messagesArea.innerHTML = '';
+            
             if (messages.length === 0) {
                 messagesArea.innerHTML = '<div class="loading">✨ Напишите первое сообщение!</div>';
                 return;
             }
+            
             messages.forEach(msg => {
                 if (!msg.text) return;
                 const isMe = msg.sender === currentUser;
                 const messageDiv = document.createElement('div');
                 messageDiv.className = `message ${isMe ? 'sent' : 'received'}`;
+                
+                let nameHtml = '';
+                if (!isMe && msg.sender !== '📢  Система') {
+                    nameHtml = `<div class="sender-name">${escapeHtml(msg.sender)}</div>`;
+                }
+                
                 if (msg.sender === '📢  Система') {
                     messageDiv.style.textAlign = 'center';
                     messageDiv.style.margin = '8px 0';
-                  messageDiv.innerHTML = `<div style="background: #e0e0e0; padding: 5px 12px; border-radius: 15px; display: inline-block; font-size: 11px;">${escapeHtml(msg.text)}</div>`;
+                    messageDiv.innerHTML = `<div style="background: #e0e0e0; padding: 5px 12px; border-radius: 15px; display: inline-block; font-size: 11px;">${escapeHtml(msg.text)}</div>`;
                 } else {
-                    let nameHtml = (!isMe && msg.sender !== '📢  Система') ? `<div class="sender-name">${escapeHtml(msg.sender)}</div>` : '';
-                    messageDiv.innerHTML = `${nameHtml}<div class="bubble">${escapeHtml(msg.text)}</div><div class="time">${msg.time || ''}</div>`;
+                    messageDiv.innerHTML = `
+                        ${nameHtml}
+                        <div class="bubble">${escapeHtml(msg.text)}</div>
+                        <div class="time">${msg.time || ''}</div>
+                    `;
                 }
                 messagesArea.appendChild(messageDiv);
             });
             messagesArea.scrollTop = messagesArea.scrollHeight;
         }
         
-        function escapeHtml(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML; }
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
         
         async function sendMessage() {
             const text = messageInput.value.trim();
             if (!text || !currentUser) return;
+            
             sendBtn.disabled = true;
             sendBtn.textContent = "⏳";
-            await sendMessageToServer(text, currentUser);
+            
+            const success = await sendMessageToServer(text, currentUser);
+            
             sendBtn.disabled = false;
             sendBtn.textContent = "📤";
-            messageInput.value = '';
-            messageInput.focus();
+            
+            if (success) {
+                messageInput.value = '';
+                messageInput.focus();
+            } else {
+                alert("Ошибка отправки. Попробуйте еще раз.");
+            }
         }
         
         async function login() {
             const name = usernameInput.value.trim();
-            if (!name) { alert('Введите имя'); return; }
+            if (!name) {
+                alert('Пожалуйста, введите ваше имя');
+                return;
+            }
+            
             currentUser = name;
-            localStorage.setItem(`chatUser_${CHAT_ROOM}`, currentUser);
+            localStorage.setItem(`chatUser_${chatRoom}`, currentUser);
+            
             loginScreen.style.display = 'none';
             chatContainer.style.display = 'flex';
-            statusDiv.innerHTML = `👤  ${currentUser} | 💕  Чат с Юлей`;
+            statusDiv.innerHTML = `👤  ${currentUser} | 🔒 ${chatNames[chatRoom] || chatRoom}`;
+            
             messageInput.focus();
+            
+            // Загружаем сообщения
             await loadMessages();
-            if (updateInterval) clearInterval(updateInterval);
+            
+            // Обновляем каждые 2 секунды
+        if (updateInterval) clearInterval(updateInterval);
             updateInterval = setInterval(loadMessages, 2000);
         }
         
-        const savedUser = localStorage.getItem(`chatUser_${CHAT_ROOM}`);
-        if (savedUser) { usernameInput.value = savedUser; }
+        const savedUser = localStorage.getItem(`chatUser_${chatRoom}`);
+        if (savedUser) {
+            usernameInput.value = savedUser;
+        }
         
         loginBtn.addEventListener('click', login);
         sendBtn.addEventListener('click', sendMessage);
-        messageInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
-        usernameInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') login(); });
+        messageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+        usernameInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') login();
+        });
     </script>
 </body>
 </html>
